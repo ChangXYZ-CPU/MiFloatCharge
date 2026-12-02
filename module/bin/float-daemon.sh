@@ -12,7 +12,6 @@ MODDIR=${MODDIR:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}
 DATA_DIR=/data/adb/MiFloatCharge
 CFG=$MODDIR/config.conf
 LOG=$DATA_DIR/float.log
-SLEEPLOG=$DATA_DIR/sleep-diag.log   # 诊断专用：量化 sleep 在 suspend 期间的误差（与定时脚本共用）
 PIDF=$DATA_DIR/daemon.pid
 
 BAT=/sys/class/power_supply/battery
@@ -116,22 +115,10 @@ log "=== daemon start pid=$$ window=${SAMPLE_WINDOW}s count=${SAMPLE_COUNT} ==="
 SLEEP_PID=""
 trap 'RESTART=1; if [ -n "$SLEEP_PID" ]; then kill "$SLEEP_PID" 2>/dev/null; fi' USR1
 nap() {
-  _s=${1:-30}
-  # 诊断：只记 >=30s 的长睡（采样间隔那种短睡不记，避免刷屏）
-  if [ "$_s" -ge 30 ] 2>/dev/null; then
-    _t0=$(date +%s); _b0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
-  fi
-  sleep "$_s" &
+  sleep "${1:-30}" &
   SLEEP_PID=$!
   wait "$SLEEP_PID" 2>/dev/null
   SLEEP_PID=""
-  if [ -n "$_t0" ]; then
-    _t1=$(date +%s); _b1=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
-    _wall=$(( _t1 - _t0 )); _boot=$(( ${_b1%.*} - ${_b0%.*} )); _susp=$(( _wall - _boot ))
-    [ "$_susp" -lt 0 ] && _susp=0
-    echo "$(date '+%m-%d %H:%M:%S') [守护] want=${_s}s wall=${_wall}s boot=${_boot}s suspend≈${_susp}s" >> "$SLEEPLOG" 2>/dev/null
-    unset _t0 _b0
-  fi
 }
 
 INITED=0

@@ -10,7 +10,6 @@ MODDIR=${MODDIR:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}
 DATA_DIR=/data/adb/MiFloatCharge
 CFG=$MODDIR/config.conf
 LOG=$DATA_DIR/float.log
-SLEEPLOG=$DATA_DIR/sleep-diag.log   # 诊断专用：量化 sleep 在 suspend 期间的误差，不影响主日志
 PIDF=$DATA_DIR/schedule.pid
 CTL="$MODDIR/bin/float-ctl.sh"
 
@@ -26,35 +25,11 @@ slog() {
 SLEEP_PID=""
 RELOAD=0
 trap 'RELOAD=1; if [ -n "$SLEEP_PID" ]; then kill "$SLEEP_PID" 2>/dev/null; fi' USR1
-
-# 诊断日志（只记长睡 >=30s）：sleep 是 CLOCK_MONOTONIC、不计 suspend，
-# 设备睡眠时墙钟走了但 sleep 不走 → 到点切换会延后。记录"设定秒数 / 墙钟实际经过 /
-# boottime 实际经过"，墙钟 - boottime 的差值就是设备 suspend 的时长（/proc/uptime 第一列是 boottime）。
-# 只读不改行为；日志超过 300 行自动截尾。
-sleep_diag() {
-  want=$1; t0=$2; b0=$3; t1=$4; b1=$5
-  wall=$(( t1 - t0 ))
-  boot=$(( ${b1%.*} - ${b0%.*} ))
-  susp=$(( wall - boot ))
-  [ "$susp" -lt 0 ] && susp=0
-  echo "$(date '+%m-%d %H:%M:%S') [定时] want=${want}s wall=${wall}s boot=${boot}s suspend≈${susp}s" >> "$SLEEPLOG" 2>/dev/null
-  n=$(wc -l < "$SLEEPLOG" 2>/dev/null)
-  case "$n" in ''|*[!0-9]*) ;; *) [ "$n" -gt 300 ] && tail -n 300 "$SLEEPLOG" > "$SLEEPLOG.tmp" 2>/dev/null && mv -f "$SLEEPLOG.tmp" "$SLEEPLOG" ;; esac
-}
 nap() {
-  _s=${1:-60}
-  # 长睡才记诊断（短睡 sleep 精度误差没意义，且会刷屏）
-  if [ "$_s" -ge 30 ] 2>/dev/null; then
-    _t0=$(date +%s); _b0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
-  fi
-  sleep "$_s" &
+  sleep "${1:-60}" &
   SLEEP_PID=$!
   wait "$SLEEP_PID" 2>/dev/null
   SLEEP_PID=""
-  if [ -n "$_t0" ]; then
-    sleep_diag "$_s" "$_t0" "$_b0" "$(date +%s)" "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
-    unset _t0 _b0
-  fi
 }
 
 load_conf() {
